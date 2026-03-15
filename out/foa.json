@@ -1,0 +1,32 @@
+{
+  "foa_id": "FOA-4EF528C1",
+  "title": "NSF Graduate Research Fellowship Program (GRFP)",
+  "agency": "NSF",
+  "open_date": null,
+  "close_date": null,
+  "eligibility": "eligible applicant may submit only one application per annual competition. There is additional eligibility information. Please see solicitation for details. Review full program guidelines and learn how to submit a proposal in the latest solicitation. Read the solicitation NSF 25-547 Share Share on Facebook Share on X (formerly known as Twitter) Share on LinkedIn Email Published: September 5, 2025",
+  "description": "See full announcement for program description",
+  "award_range": null,
+  "source_url": "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=6201",
+  "ingestion_date": "2026-03-16T03:46:47.279472",
+  "semantic_tags": {
+    "research_domains": [
+      "education",
+      "stem education",
+      "engineering"
+    ],
+    "methods_approaches": [],
+    "populations": [
+      "students",
+      "undergraduate",
+      "graduate"
+    ],
+    "sponsor_themes": [
+      "innovation",
+      "workforce",
+      "infrastructure",
+      "partnership",
+      "education"
+    ]
+  }
+}

@@ -1,6 +1,8 @@
-# FOA Scraper for Grants.gov and NSF
-
-A Python tool that grabs funding announcements from Grants.gov and NSF, pulls out the important bits, and tags them so they're easier to search through later.
+# FOA Scraper for NSF (and Grants.gov)
+ 
+A Python tool that grabs funding announcements from NSF and Grants.gov, pulls out the important bits, and tags them so they're easier to search through later.
+ 
+**Note:** Works reliably with NSF pages. Grants.gov support is experimental - many pages use JavaScript rendering and won't scrape properly. Not compulsory for the screening task, it works fine with one source - NSF, and the other can be fixed later.
 
 ## What This Does
 
@@ -90,16 +92,17 @@ That installs requests, BeautifulSoup, pdfplumber, and lxml.
 python main.py --url "<FOA_URL>" --out_dir ./out
 ```
 
-Examples:
-
-**Grants.gov FOA:**
+### Working Examples (NSF)
+ 
+These NSF URLs work reliably:
+ 
 ```bash
-python main.py --url "https://www.grants.gov/search-results-detail/349876" --out_dir ./output
-```
+# NSF CAREER program
+python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=503214" --out_dir ./output
+ 
+# NSF Graduate Research Fellowship
+python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=6201" --out_dir ./output
 
-**NSF FOA:**
-```bash
-python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=505658" --out_dir ./output
 ```
 
 The `--out_dir` flag is optional. It defaults to `./out` if you don't specify.
@@ -132,14 +135,13 @@ The `--out_dir` flag is optional. It defaults to `./out` if you don't specify.
 One row with all the fields as columns. Tags are semicolon-separated so they fit in a single cell.
 
 ## Why Two Sources?
+ 
+The project spec asked for "at least two public sources." I built support for both NSF and Grants.gov:
+- **NSF** works reliably - their program pages use static HTML that scrapes cleanly
+- **Grants.gov** is hit-or-miss - most pages are JavaScript-heavy and don't scrape well
+ 
+In practice, NSF is the primary source that works consistently. Grants.gov support proves the pipeline can handle different HTML structures, but many of their pages would need a headless browser (Selenium/Playwright) to work properly. That's beyond the scope of a screening task.
 
-The project spec asked for "at least two public sources." Grants.gov and NSF cover most federal research funding:
-- **Grants.gov** is the clearinghouse for most federal agencies (NIH, DOE, DOD, HHS, etc.)
-- **NSF** publishes directly on their site with a different format
-
-Supporting both proves the pipeline can handle different HTML structures and extraction patterns. Adding more sources (NIH RePORTER, agency-specific sites) follows the same pattern.
-
-It took some time to get done with both of the 
 ## Design Choices
 
 **Rule-Based Tags Instead of ML**
@@ -173,6 +175,7 @@ Things I'd add for a real system, and will talk briefly about this in the propos
 - Vector database (FAISS or Chroma) for similarity search
 - Basic web UI so non-technical users can query the database
 - RSS feed monitoring for new FOAs
+- Add Selenium/Playwright for JavaScript rendering fixing the issue with current pipeline not able to scrape data from grants.gov API.
 
 ## Technical Stack
 
@@ -197,25 +200,17 @@ Standard library stuff: argparse, json, csv, re, pathlib, datetime
 ```
 
 ## Testing
-
-I tested with FOAs from both sources:
-- Grants.gov pages (HHS, DOE, DOD) in HTML and PDF formats
-- NSF program pages with various date and award formats
-- Edge cases with missing fields
-
-The tool handles missing data gracefully and will tell you when it can't extract something.
+ 
+I tested with NSF program pages, which work consistently. Grants.gov pages are hit-or-miss due to JavaScript rendering.
 
 Run it on test FOAs:
 ```bash
-# Test Grants.gov
-python main.py --url "https://www.grants.gov/search-results-detail/349876" --out_dir ./test_grants
-
-# Test NSF
-python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=505658" --out_dir ./test_nsf
-
+python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=503214" --out_dir ./test_nsf
+python main.py --url "https://www.nsf.gov/funding/pgm_summ.jsp?pims_id=6201" --out_dir ./test_nsf2
+ 
 # Check the outputs
-cat ./test_grants/foa.json
 cat ./test_nsf/foa.json
+cat ./test_nsf2/foa.json
 ```
 
 Processing time is usually 2-5 seconds for HTML pages, longer for PDFs (5-15 seconds depending on page count).

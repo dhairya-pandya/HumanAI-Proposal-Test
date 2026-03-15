@@ -1,7 +1,8 @@
+#!/usr/bin/env python3
 """
 FOA Ingestion and Semantic Tagging - Screening Task
-Ingests a single FOA URL, extracts structured fields, applies rule-based tags,
-and outputs JSON and CSV formats.
+Ingests FOA URLs from Grants.gov or NSF, extracts structured fields, 
+applies rule-based semantic tags, and outputs JSON and CSV formats.
 """
 
 import argparse
@@ -20,7 +21,7 @@ import pdfplumber
 
 
 class FOAExtractor:
-    """Extract structured data from Funding Opportunity Announcements."""
+    """Extract structured data from Funding Opportunity Announcements (Grants.gov and NSF)."""
     
     # Controlled ontology for semantic tagging
     RESEARCH_DOMAINS = [
@@ -108,26 +109,41 @@ class FOAExtractor:
         """Parse HTML content and extract FOA fields."""
         soup = BeautifulSoup(html_content, 'html.parser')
         
+        # Remove script and style elements first
+        for script in soup(["script", "style", "nav", "footer", "header"]):
+            script.decompose()
+        
         # Extract text for processing
         full_text = soup.get_text(separator=' ', strip=True)
         full_text = self.normalize_text(full_text)
         
+        # Try to find main content area (Grants.gov specific)
+        main_content = soup.find('main') or soup.find('div', class_='main-content') or soup.find('article')
+        if main_content:
+            content_text = main_content.get_text(separator=' ', strip=True)
+            content_text = self.normalize_text(content_text)
+        else:
+            content_text = full_text
+        
+        # Use content_text for extraction (cleaner), full_text as fallback
+        primary_text = content_text if len(content_text) > 200 else full_text
+        
         # Extract structured fields
         foa_data = {
-            'foa_id': self._extract_foa_id(soup, full_text),
-            'title': self._extract_title(soup, full_text),
-            'agency': self._extract_agency(soup, full_text),
-            'open_date': self._extract_open_date(soup, full_text),
-            'close_date': self._extract_close_date(soup, full_text),
-            'eligibility': self._extract_eligibility(soup, full_text),
-            'description': self._extract_description(soup, full_text),
-            'award_range': self._extract_award_range(soup, full_text),
+            'foa_id': self._extract_foa_id(soup, primary_text),
+            'title': self._extract_title(soup, primary_text),
+            'agency': self._extract_agency(soup, primary_text),
+            'open_date': self._extract_open_date(soup, primary_text),
+            'close_date': self._extract_close_date(soup, primary_text),
+            'eligibility': self._extract_eligibility(soup, primary_text),
+            'description': self._extract_description(soup, primary_text),
+            'award_range': self._extract_award_range(soup, primary_text),
             'source_url': self.url,
             'ingestion_date': datetime.now().isoformat()
         }
         
-        # Apply semantic tags
-        foa_data['semantic_tags'] = self._apply_semantic_tags(full_text)
+        # Apply semantic tags using the cleaner text
+        foa_data['semantic_tags'] = self._apply_semantic_tags(primary_text)
         
         return foa_data
     
@@ -151,37 +167,57 @@ class FOAExtractor:
     
     def _extract_title(self, soup: BeautifulSoup, text: str) -> str:
         """Extract FOA title."""
-        # Try h1, title tag, or meta tags first
-        for selector in ['h1', 'title', 'meta[property="og:title"]']:
+        # Try Grants.gov specific selectors first
+        for selector in [
+            'h1.opportunity-title',
+            'h1[class*="title"]',
+            '.opportunity-header h1',
+            'h1',
+            'title'
+        ]:
             element = soup.select_one(selector)
             if element:
-                title = element.get('content') if element.name == 'meta' else element.get_text()
-                if title and len(title.strip()) > 10:
-                    return self.normalize_text(title)[:500]
+                title = element.get_text(strip=True)
+                if 20 < len(title) < 500 and not title.startswith(('http', 'www', 'Grant')):
+                    return self.normalize_text(title)
         
-        # Fallback: look for title-like patterns in text
-        lines = text.split('\n')
-        for line in lines[:20]:  # Check first 20 lines
-            if 20 < len(line) < 300 and not line.startswith(('http', 'www')):
+        # Try meta tags
+        for meta in ['og:title', 'twitter:title']:
+            element = soup.find('meta', property=meta) or soup.find('meta', attrs={'name': meta})
+            if element and element.get('content'):
+                title = element.get('content')
+                if 20 < len(title) < 500:
+                    return self.normalize_text(title)
+        
+        # Look for title-like patterns in text
+        lines = [line.strip() for line in text.split('\n') if line.strip()]
+        for line in lines[:30]:
+            # Skip navigation, common headers, short lines
+            if any(skip in line.lower() for skip in ['menu', 'search', 'login', 'register', 'skip to', 'official website']):
+                continue
+            if 30 < len(line) < 300 and not line.startswith(('http', 'www')):
                 return self.normalize_text(line)[:500]
         
         return "Title not found"
     
     def _extract_agency(self, soup: BeautifulSoup, text: str) -> str:
-        """Extract funding agency."""
+        """Extract funding agency from FOA."""
+        # Common federal agencies
         agencies = [
             'National Science Foundation', 'NSF',
             'National Institutes of Health', 'NIH',
             'Department of Energy', 'DOE',
-            'Department of Defense', 'DOD',
-            'NASA', 'USDA', 'NOAA', 'EPA'
+            'Department of Defense', 'DOD', 'DARPA',
+            'Department of Education', 'ED',
+            'Department of Health and Human Services', 'HHS',
+            'NASA', 'USDA', 'NOAA', 'EPA', 'NEH', 'NEA'
         ]
         
         for agency in agencies:
             if re.search(rf'\b{re.escape(agency)}\b', text, re.IGNORECASE):
                 return agency
         
-        # Check domain
+        # Check domain for source-specific defaults
         if 'nsf.gov' in self.domain:
             return 'National Science Foundation (NSF)'
         elif 'nih.gov' in self.domain:
@@ -189,7 +225,7 @@ class FOAExtractor:
         elif 'grants.gov' in self.domain:
             return 'Multiple Federal Agencies (Grants.gov)'
         
-        return "Agency not specified"
+        return "See announcement for agency details"
     
     def _extract_dates(self, text: str) -> List[str]:
         """Extract dates in various formats."""
@@ -388,12 +424,12 @@ def export_csv(data: Dict, output_path: Path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='FOA Ingestion and Semantic Tagging Tool'
+        description='FOA Ingestion and Semantic Tagging Tool (Grants.gov and NSF)'
     )
     parser.add_argument(
         '--url',
         required=True,
-        help='URL of the FOA to ingest'
+        help='URL of the FOA to ingest (Grants.gov or NSF)'
     )
     parser.add_argument(
         '--out_dir',
@@ -440,10 +476,10 @@ def main():
         export_json(foa_data, json_path)
         export_csv(foa_data, csv_path)
         
-        print("\nFOA ingestion complete!")
+        print("\n✓ FOA ingestion complete!")
         
     except Exception as e:
-        print(f"\nError during FOA ingestion: {e}")
+        print(f"\n✗ Error during FOA ingestion: {e}")
         import traceback
         traceback.print_exc()
         return 1
